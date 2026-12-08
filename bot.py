@@ -1,0 +1,125 @@
+"""ZYNK Discord bot — quota lookups against the same Neon database as the site.
+
+Setup:
+  1. Create a Discord application (discord.com/developers/applications),
+     enable the Bot, copy its token.
+  2. Invite it to your server (OAuth2 URL generator: scopes=bot, permissions=0).
+  3. Set env vars: DISCORD_TOKEN, DATABASE_URL (same Neon DB as the site).
+  4. pip install -r requirements.txt && python bot.py
+
+Commands:
+  !usage    — your remaining free exports today (must have signed in on the site)
+  !models   — list ZYNK models
+  !help     — show help
+"""
+
+import os
+
+import discord
+import psycopg2
+from aiohttp import web
+from discord.ext import commands
+
+TOKEN = os.environ.get("DISCORD_TOKEN", "")
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+
+intents = discord.Intents.default()
+intents.message_content = True
+bot = commands.Bot(command_prefix="!", intents=intents)
+
+MODELS = [
+    ("Proteus", "MAX — balanced adaptive detail (default)"),
+    ("Iris", "DETAIL — strongest detail recovery"),
+    ("Artemis", "CLEAN — heavy denoise/deblock for re-compressed clips"),
+    ("Gaia", "FAST — light and battery-friendly"),
+    ("Apollo", "SMOOTH — strongest temporal stabiliser (anti-flicker)"),
+    ("Chronos", "SAFE — cautious, leaves fast motion alone"),
+    ("RIFE", "LITE — cheapest temporal cleanup"),
+]
+
+
+def remaining_today(discord_user_id: str):
+    """Returns (limit, used) for the linked site account, or None if unlinked."""
+    if not DATABASE_URL:
+        return None
+    conn = psycopg2.connect(DATABASE_URL)
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT id FROM users WHERE discord_id = %s",
+                (str(discord_user_id),),
+            )
+            row = cur.fetchone()
+            if not row:
+                return None
+            user_id = row[0]
+            cur.execute(
+                "SELECT count FROM quota_usage "
+                "WHERE subject_key = %s AND day = (now() at time zone 'utc')::date",
+                ("u:" + user_id,),
+            )
+            used_row = cur.fetchone()
+            used = int(used_row[0]) if used_row else 0
+            return (2, used)
+    finally:
+        conn.close()
+
+
+@bot.command(name="usage", aliases=["استخدامي", "كوتا"])
+async def usage(ctx):
+    try:
+        res = remaining_today(ctx.author.id)
+    except Exception:
+        await ctx.send("قاعدة البيانات غير متاحة حالياً — جرّب بعد قليل.")
+        return
+    if res is None:
+        await ctx.send(
+            "ما عندك حساب مرتبط بعد. سجّل دخولك بالموقع بحساب ديسكورد "
+            "ثم جرّب `!usage` مرة ثانية."
+        )
+        return
+    limit, used = res
+    await ctx.send(f"متبقّي لك اليوم: **{max(0, limit - used)}/{limit}** تصديرات مجانية.")
+
+
+@bot.command(name="models", aliases=["النماذج"])
+async def models(ctx):
+    lines = "\n".join(f"**{name}** — {desc}" for name, desc in MODELS)
+    await ctx.send("نماذج ZYNK:\n" + lines)
+
+
+@bot.command(name="helpme", aliases=["مساعدة"])
+async def helpme(ctx):
+    await ctx.send(
+        "ZYNK Bot — أوامر: `!usage` (متبقّي اليوم) • `!models` (النماذج) • `!helpme`"
+    )
+
+
+@bot.event
+async def on_ready():
+    print(f"Logged in as {bot.user} — serving {len(bot.guilds)} guild(s)", flush=True)
+    # Render web services need an HTTP listener on $PORT; workers ignore this.
+    if os.environ.get("PORT") and not getattr(bot, "_health_started", False):
+        bot._health_started = True
+
+        async def _health(_request):
+            return web.Response(text="ok")
+
+        app = web.Application()
+        app.router.add_get("/healthz", _health)
+        app.router.add_get("/", _health)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        await web.TCPSite(runner, "0.0.0.0", int(os.environ["PORT"])).start()
+        print(f"health server on port {os.environ['PORT']}", flush=True)
+
+
+if __name__ == "__main__":
+    if not TOKEN:
+        raise SystemExit("Set DISCORD_TOKEN env var first (see README.md).")
+    try:
+        bot.run(TOKEN)
+    except discord.errors.PrivilegedIntentsRequired:
+        print("Privileged intent مفقود: فعّل Message Content Intent من")
+        print("discord.com/developers/applications ← Bot ← Privileged Gateway Intents")
+        raise

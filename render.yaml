@@ -1,0 +1,24 @@
+# ZYNK Discord bot — Render blueprint.
+# Push this folder's CONTENTS as the root of a GitHub repo, then in Render:
+# New -> Blueprint -> connect the repo (Render detects this file).
+#
+# Default below is a Background Worker (always on, ~$7/mo starter plan) —
+# the right shape for a Discord gateway bot.
+# Free alternative: change `type: worker` to `type: web` and `plan: starter`
+# to `plan: free`. The bot serves /healthz on $PORT; free web services sleep
+# when idle, so ping https://<your-service>.onrender.com/healthz every
+# ~14 minutes (e.g. UptimeRobot) to keep it awake.
+
+services:
+  - type: worker
+    name: zynk-discord-bot
+    region: oregon
+    plan: starter
+    env: docker
+    dockerfilePath: ./Dockerfile
+    autoDeploy: true
+    envVars:
+      - key: DISCORD_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
