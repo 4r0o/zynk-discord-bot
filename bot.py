@@ -25,6 +25,11 @@ QUOTA_WINDOW_DAYS = 3
 TOKEN = os.environ.get("DISCORD_TOKEN", "")
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 GUILD_ID = int(os.environ.get("ZYNK_GUILD_ID", "1550044448229167136"))
+UNLIMITED_DISCORD_IDS = {
+    item.strip()
+    for item in os.environ.get("ZYNK_UNLIMITED_USER_IDS", "").split(",")
+    if item.strip()
+}
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -92,6 +97,8 @@ def remaining_today(discord_user_id: str):
             row = cur.fetchone()
             if not row:
                 return None
+            if str(discord_user_id) in UNLIMITED_DISCORD_IDS:
+                return ("unlimited", 0)
             user_id = row[0]
             cur.execute(
                 "SELECT count FROM quota_usage "
@@ -111,6 +118,9 @@ async def usage(ctx):
         res = remaining_today(ctx.author.id)
     except Exception:
         await ctx.send("قاعدة البيانات غير متاحة حالياً — جرّب بعد قليل.")
+        return
+    if res == ("unlimited", 0):
+        await ctx.send("متبقّي لك: **غير محدود**. التصديرات ما تحسب عليك.")
         return
     if res is None:
         await ctx.send(
