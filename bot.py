@@ -22,6 +22,7 @@ from discord.ext import commands
 
 TOKEN = os.environ.get("DISCORD_TOKEN", "")
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
+GUILD_ID = int(os.environ.get("ZYNK_GUILD_ID", "1550044448229167136"))
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -36,6 +37,34 @@ MODELS = [
     ("Chronos", "SAFE — cautious, leaves fast motion alone"),
     ("RIFE", "LITE — cheapest temporal cleanup"),
 ]
+
+
+async def in_required_guild(ctx) -> bool:
+    """The person invoking must currently be a member of the required server."""
+    guild = bot.get_guild(GUILD_ID)
+    if guild is None:
+        try:
+            guild = await bot.fetch_guild(GUILD_ID)
+        except discord.HTTPException:
+            return False
+    try:
+        await guild.fetch_member(ctx.author.id)
+        return True
+    except discord.NotFound:
+        return False
+    except discord.HTTPException:
+        return False
+
+
+@bot.check
+async def only_members_of_required_guild(ctx):
+    if await in_required_guild(ctx):
+        return True
+    await ctx.send(
+        "هذا الأمر لأعضاء سيرفر ZYNK فقط. "
+        "لازم تكون عضواً بالسيرفر المحدد لتستخدم البوت."
+    )
+    return False
 
 
 def remaining_today(discord_user_id: str):
