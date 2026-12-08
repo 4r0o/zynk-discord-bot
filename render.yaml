@@ -10,13 +10,14 @@
 # ~14 minutes (e.g. UptimeRobot) to keep it awake.
 
 services:
-  - type: worker
+  - type: web
     name: zynk-discord-bot
     region: oregon
-    plan: starter
+    plan: free
     env: docker
     dockerfilePath: ./Dockerfile
     autoDeploy: true
+    healthCheckPath: /healthz
     envVars:
       - key: DISCORD_TOKEN
         sync: false
