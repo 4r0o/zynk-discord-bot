@@ -20,6 +20,8 @@ import psycopg2
 from aiohttp import web
 from discord.ext import commands
 
+QUOTA_WINDOW_DAYS = 3
+
 TOKEN = os.environ.get("DISCORD_TOKEN", "")
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 GUILD_ID = int(os.environ.get("ZYNK_GUILD_ID", "1550044448229167136"))
@@ -67,8 +69,17 @@ async def only_members_of_required_guild(ctx):
     return False
 
 
+def current_period_start():
+    """UTC start of the shared 3-day quota window."""
+    from datetime import date, datetime, timedelta, timezone
+
+    epoch_day = (datetime.now(timezone.utc).date() - date(1970, 1, 1)).days
+    start_day = epoch_day - (epoch_day % QUOTA_WINDOW_DAYS)
+    return date(1970, 1, 1) + timedelta(days=start_day)
+
+
 def remaining_today(discord_user_id: str):
-    """Returns (limit, used) for the linked site account, or None if unlinked."""
+    """Returns (limit, used) for the current period, or None if unlinked."""
     if not DATABASE_URL:
         return None
     conn = psycopg2.connect(DATABASE_URL)
@@ -84,8 +95,8 @@ def remaining_today(discord_user_id: str):
             user_id = row[0]
             cur.execute(
                 "SELECT count FROM quota_usage "
-                "WHERE subject_key = %s AND day = (now() at time zone 'utc')::date",
-                ("u:" + user_id,),
+                "WHERE subject_key = %s AND day = %s",
+                ("u:" + user_id, current_period_start()),
             )
             used_row = cur.fetchone()
             used = int(used_row[0]) if used_row else 0
@@ -108,7 +119,7 @@ async def usage(ctx):
         )
         return
     limit, used = res
-    await ctx.send(f"متبقّي لك اليوم: **{max(0, limit - used)}/{limit}** تصديرات مجانية.")
+    await ctx.send(f"متبقّي لك: **{max(0, limit - used)}/{limit}** تصديرات مجانية في كل 3 أيام.")
 
 
 @bot.command(name="models", aliases=["النماذج"])
@@ -120,7 +131,7 @@ async def models(ctx):
 @bot.command(name="helpme", aliases=["مساعدة"])
 async def helpme(ctx):
     await ctx.send(
-        "ZYNK Bot — أوامر: `!usage` (متبقّي اليوم) • `!models` (النماذج) • `!helpme`"
+        "ZYNK Bot — أوامر: `!usage` (متبقّي كل 3 أيام) • `!models` (النماذج) • `!helpme`"
     )
 
 
