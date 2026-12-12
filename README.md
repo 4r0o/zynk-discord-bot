@@ -1,7 +1,7 @@
 # ZYNK Discord bot
 
 Small bot that reads the same Neon database as the site: users can check
-their daily free-export quota right inside Discord.
+their remaining free-export quota (2 per 3-day window) inside Discord.
 
 ## Commands
 

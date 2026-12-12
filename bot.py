@@ -8,12 +8,15 @@ Setup:
   4. pip install -r requirements.txt && python bot.py
 
 Commands:
+  !code     — your one ZYNK Colab access code (members only)
   !usage    — your remaining free exports today (must have signed in on the site)
   !models   — list ZYNK models
   !help     — show help
 """
 
 import os
+import secrets
+import string
 
 import discord
 import psycopg2
@@ -138,10 +141,60 @@ async def models(ctx):
     await ctx.send("نماذج ZYNK:\n" + lines)
 
 
+_CODE_ALPHABET = string.ascii_uppercase + string.digits
+_CODE_ALPHABET = _CODE_ALPHABET.translate(str.maketrans("", "", "O0I1L"))  # no ambiguous chars
+
+
+def mint_code(discord_id: str):
+    """Issue (or recall) the member's ONE code. Guild membership is already checked by bot.check."""
+    if not DATABASE_URL:
+        return None, "no_db"
+    conn = psycopg2.connect(DATABASE_URL)
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT code, revoked FROM access_codes WHERE discord_id = %s", (str(discord_id),))
+            row = cur.fetchone()
+            if row:
+                return (None if row[1] else row[0]), ("revoked" if row[1] else None)
+            code = "ZYNK-" + "".join(secrets.choice(_CODE_ALPHABET) for _ in range(10))
+            cur.execute(
+                "INSERT INTO access_codes (code, discord_id) VALUES (%s, %s) "
+                "ON CONFLICT (discord_id) DO NOTHING",
+                (code, str(discord_id)),
+            )
+            conn.commit()
+            cur.execute("SELECT code, revoked FROM access_codes WHERE discord_id = %s", (str(discord_id),))
+            row = cur.fetchone()
+            return (None if row and row[1] else (row[0] if row else code)), None
+    finally:
+        conn.close()
+
+
+@bot.command(name="code", aliases=["كود", "الوصول"])
+async def code(ctx):
+    try:
+        value, err = mint_code(ctx.author.id)
+    except Exception:
+        await ctx.send("قاعدة البيانات غير متاحة حالياً — جرّب بعد قليل.")
+        return
+    if err == "no_db":
+        await ctx.send("الكود غير مفعّل بعد — تواصل مع الإدارة.")
+        return
+    if err == "revoked":
+        await ctx.send("كودك موقوف — تواصل مع الإدارة.")
+        return
+    message = f"كود ZYNK الخاص بك:\n```{value}```\nالصقه في كولاب ZYNK (حقل Access Code)."
+    try:
+        await ctx.author.send(message)
+        await ctx.send("أرسلت لك كودك في رسالة خاصة.")
+    except discord.Forbidden:
+        await ctx.send(f"كودك: `{value}` (فعّل الرسائل الخاصة من إعدادات السيرفر).")
+
+
 @bot.command(name="helpme", aliases=["مساعدة"])
 async def helpme(ctx):
     await ctx.send(
-        "ZYNK Bot — أوامر: `!usage` (متبقّي كل 3 أيام) • `!models` (النماذج) • `!helpme`"
+        "ZYNK Bot — أوامر: `!code` (كود الكولاب) • `!usage` (متبقّي كل 3 أيام) • `!models` (النماذج) • `!helpme`"
     )
 
 
